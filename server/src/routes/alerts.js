@@ -67,7 +67,7 @@ const reasonOf = (a) => (a.explanation || '').split('. ').slice(0, 2).join('. ')
 function exportRows(req) {
   const { sql, p } = buildFilter({ ...req.query, mine: undefined }, { ...req.user, role: 'analyst' });
   return all(`SELECT a.code, a.type, a.priority tier, a.priority_score, a.confidence, a.coverage, c.name zone, c.code zone_code, c.taluka, c.district,
-      a.peer_group, a.registered, a.expected, a.exp_lo, a.exp_hi, a.gap_z, a.spatial_class, a.gap_trend, a.first_detected, a.last_detected,
+      c.lat, c.lon, a.peer_group, a.registered, a.expected, a.exp_lo, a.exp_hi, a.gap_z, a.spatial_class, a.gap_trend, a.first_detected, a.last_detected,
       a.status, a.sensitive, a.explanation, a.checks_json
     FROM alerts a JOIN cells c ON c.id = a.cell_id ${sql} ORDER BY c.district, a.priority_score DESC`, ...p)
     .map((a) => ({
@@ -164,7 +164,9 @@ r.get('/alerts/export.pdf', requireAuth, requireRole(...READERS), async (req, re
 
     // Generate GPS navigation QR code
     try {
-      const navUrl = `https://maps.google.com/?q=${a.lat || 15.35},${a.lon || 74.02}`;
+      const lat = Number.isFinite(a.lat) ? a.lat.toFixed(5) : '15.35000';
+      const lon = Number.isFinite(a.lon) ? a.lon.toFixed(5) : '74.02000';
+      const navUrl = `https://maps.google.com/?q=${lat},${lon}`;
       const qrBuffer = await QRCode.toBuffer(navUrl, { width: 75, margin: 1 });
       doc.image(qrBuffer, 460, startY + 14, { width: 62, height: 62 });
       doc.font('Helvetica').fontSize(7).fillColor('#64748b').text('Scan for GPS Nav', 460, startY + 79, { width: 62, align: 'center' });
