@@ -8,18 +8,21 @@
     "build": "echo 'Server build complete'",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/index.js",
     "seed": "node --disable-warning=ExperimentalWarning src/seed.js",
+    "sync:supabase": "node --disable-warning=ExperimentalWarning src/sync-to-supabase.js",
     "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/engine.test.mjs test/api.test.mjs"
   },
   "engines": {
     "node": ">=22.5.0"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "h3-js": "^4.5.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.1",
     "pdfkit": "^0.20.2",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4"
   }
 }

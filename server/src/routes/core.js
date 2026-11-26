@@ -279,3 +279,9 @@ r.get('/cells/:id/counterfactual', requireAuth, (req, res) => {
 r.get('/admin/storage', requireAuth, requireRole('admin', 'auditor', 'analyst'), (req, res) => {
   res.json(getStorageTelemetry());
 });
+
+r.get('/supabase/config', (req, res) => {
+  import('../supabase.js').then(({ getSupabaseConfig }) => {
+    res.json(getSupabaseConfig());
+  }).catch(() => res.json({ enabled: false }));
+});

@@ -6,6 +6,7 @@ import { all, get, run, log, tx } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { applyFeedback, ALERT_TYPES, RECALIBRATING } from '../engine/engine.js';
 import { READERS, DISCLAIMER, toCsv } from './core.js';
+import { syncAlert, syncValidation } from '../supabase.js';
 
 const r = Router();
 const STATUSES = ['open', 'assigned', 'validated', 'dismissed'];
@@ -244,6 +245,7 @@ r.patch('/alerts/:id', requireAuth, requireRole('admin', 'analyst', 'planner'), 
       } else fail('Use assignment or a field validation to move a flag to this status');
     } else if (note && outreach_status === undefined && assigned_to === undefined) log(req.user.id, 'alert.note', 'alert', a.id, { note });
   });
+  syncAlert(a.id).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -262,16 +264,20 @@ r.post('/alerts/:id/validations', requireAuth, requireRole('admin', 'analyst', '
   if (visited_on && !/^\d{4}-\d{2}-\d{2}$/.test(visited_on)) return res.status(400).json({ error: 'Visit date must be YYYY-MM-DD' });
   if (visited_on && visited_on > new Date().toISOString().slice(0, 10)) return res.status(400).json({ error: 'Visit date cannot be in the future' });
   let offset = null;
+  let validationId = null;
   tx(() => {
-    run(`INSERT INTO validations (alert_id, officer_id, officer_role, outcome, establishments_found, unregistered_found, outreach_offered, notes, lat, lon, visited_on)
+    const vRes = run(`INSERT INTO validations (alert_id, officer_id, officer_role, outcome, establishments_found, unregistered_found, outreach_offered, notes, lat, lon, visited_on)
          VALUES (?,?,?,?,?,?,?,?,?,?,?)`, a.id, req.user.id, req.user.role, outcome, found, unreg, outreach_offered ? 1 : 0, notes?.trim() || null, la, lo,
       visited_on || new Date().toISOString().slice(0, 10));
+    validationId = vRes?.lastInsertRowid;
     const status = ['confirmed', 'partially_confirmed'].includes(outcome) ? 'validated' : 'dismissed';
     run(`UPDATE alerts SET status = ?, outcome = ?, outreach_status = CASE WHEN ? THEN 'offered' ELSE outreach_status END,
          resolved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`, status, outcome, outreach_offered ? 1 : 0, a.id);
     offset = applyFeedback(a, outcome);
     log(req.user.id, 'alert.validate', 'alert', a.id, { outcome, establishments_found: found, outreach_offered: !!outreach_offered, calibration: offset });
   });
+  syncAlert(a.id).catch(() => {});
+  if (validationId) syncValidation(Number(validationId)).catch(() => {});
   res.status(201).json({ ok: true, calibration: offset, recalibrated: RECALIBRATING.includes(outcome) && offset !== null });
 });
 

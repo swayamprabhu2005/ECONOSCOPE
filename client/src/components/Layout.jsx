@@ -6,6 +6,7 @@ import { ROLE_META, TYPE_META, monthName } from '../lib/format.js';
 import { useI18n, LANGUAGES } from '../lib/i18n.jsx';
 import { ThemeToggle } from '../lib/theme.jsx';
 import { getOfflineQueue, isOnline, flushOfflineQueue } from '../lib/offline.js';
+import { initRealtime } from '../lib/supabase.js';
 
 export const Logo = ({ size = 30 }) => (
   <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
@@ -34,6 +35,7 @@ export default function Layout() {
   const [counts, setCounts] = useState({});
   const [notes, setNotes] = useState(null);
   const [bell, setBell] = useState(false);
+  const [live, setLive] = useState(false);
 
   const notifRef = useRef(null);
   const userMenuRef = useRef(null);
@@ -42,6 +44,15 @@ export default function Layout() {
   const signOut = () => { logout(); window.location.replace('/'); };
   const isField = user.role === 'field_officer';
   const reader = !isField;
+
+  useEffect(() => {
+    initRealtime()
+      .then(() => setLive(true))
+      .catch(() => setLive(false));
+    const handleStatus = (e) => setLive(e.detail?.status === 'connected');
+    window.addEventListener('econoscope:live:status', handleStatus);
+    return () => window.removeEventListener('econoscope:live:status', handleStatus);
+  }, []);
 
   useEffect(() => {
     const handleNet = () => {
@@ -235,6 +246,34 @@ export default function Layout() {
             <div className="spacer" />
 
             <div className="topbar-right">
+              <span
+                className="badge"
+                style={{
+                  background: live ? 'rgba(16, 185, 129, 0.15)' : 'rgba(100, 116, 139, 0.15)',
+                  color: live ? '#10b981' : 'var(--muted)',
+                  border: `1px solid ${live ? 'rgba(16, 185, 129, 0.4)' : 'var(--line)'}`,
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '3px 9px',
+                  borderRadius: 14,
+                  fontSize: 12,
+                }}
+                title={live ? 'Supabase Realtime connected. Live updates active.' : 'Connecting to Supabase Realtime...'}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: live ? '#10b981' : '#94a3b8',
+                    boxShadow: live ? '0 0 6px #10b981' : 'none',
+                  }}
+                />
+                Supabase {live ? 'Live' : 'Connecting'}
+              </span>
+
               {!online && (
                 <span className="badge" style={{ background: '#ef444422', color: '#ef4444', border: '1px solid #ef444444', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                   <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444' }}></span>

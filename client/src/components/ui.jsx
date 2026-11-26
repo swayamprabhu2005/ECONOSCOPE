@@ -11,6 +11,29 @@ export function useApi(path, deps = []) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, ...deps]);
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    load();
+    const handleLiveUpdate = () => {
+      // Reload automatically on live Supabase mutations
+      api(path)
+        .then((data) => setState({ data, error: null, loading: false }))
+        .catch(() => {});
+    };
+    if (typeof window !== 'undefined' && path) {
+      if (path.includes('alerts') || path.includes('dashboard') || path.includes('governance') || path.includes('activity')) {
+        window.addEventListener('econoscope:live:alerts', handleLiveUpdate);
+        window.addEventListener('econoscope:live:validations', handleLiveUpdate);
+        window.addEventListener('econoscope:live:activity', handleLiveUpdate);
+        return () => {
+          window.removeEventListener('econoscope:live:alerts', handleLiveUpdate);
+          window.removeEventListener('econoscope:live:validations', handleLiveUpdate);
+          window.removeEventListener('econoscope:live:activity', handleLiveUpdate);
+        };
+      }
+    }
+  }, [load, path]);
+
   return { ...state, reload: load };
 }
 

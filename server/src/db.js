@@ -482,14 +482,18 @@ export const get = (sql, ...p) => db.prepare(sql).get(...p);
 
 export const run = (sql, ...p) => db.prepare(sql).run(...p);
 
+import('./supabase.js').then((m) => {
+  globalThis.__econoscope_supabase = m;
+}).catch(() => { });
 
 
 export function log(userId, action, entity, entityId, details) {
-
-  run('INSERT INTO activity_log (user_id, action, entity, entity_id, details) VALUES (?,?,?,?,?)',
-
+  const info = run('INSERT INTO activity_log (user_id, action, entity, entity_id, details) VALUES (?,?,?,?,?)',
     userId ?? null, action, entity ?? null, entityId ?? null, details ? JSON.stringify(details) : null);
 
+  if (globalThis.__econoscope_supabase?.syncActivity && info?.lastInsertRowid) {
+    globalThis.__econoscope_supabase.syncActivity(Number(info.lastInsertRowid)).catch(() => { });
+  }
 }
 
 
@@ -540,6 +544,16 @@ export function saveSettings(obj) {
 
   tx(() => { for (const [k, v] of Object.entries(obj)) if (k in DEFAULT_SETTINGS) st.run(k, JSON.stringify(v)); });
 
+  tx(() => {
+    for (const [k, v] of Object.entries(obj)) {
+      if (k in DEFAULT_SETTINGS) {
+        st.run(k, JSON.stringify(v));
+        if (globalThis.__econoscope_supabase?.syncSetting) {
+          globalThis.__econoscope_supabase.syncSetting(k, v).catch(() => { });
+        }
+      }
+    }
+  });
 }
 
 
@@ -563,11 +577,14 @@ export function getStorageTelemetry() {
     if (fs.existsSync(walPath)) {
       walSizeBytes = fs.statSync(walPath).size;
     }
-  } catch (e) {}
+  } catch (e) { }
+  const supabaseActive = Boolean(globalThis.__econoscope_supabase?.isConfigured);
   return {
     engine: 'SQLite 3 (High-Performance Embedded Native Engine)',
+    engine: 'SQLite 3 (High-Performance Embedded Native Engine)' + (supabaseActive ? ' + Supabase Realtime' : ''),
     mode: 'Dual Storage Strategy (WAL Concurrency + In-Memory Caching)',
     databasePath: DB_PATH,
+    supabaseStatus: supabaseActive ? 'Connected & Live (Supabase Realtime Enabled)' : 'Disabled (Local Only)',
     journalMode: String(journalMode).toUpperCase(),
     sizeBytes,
     sizeFormatted: `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`,
