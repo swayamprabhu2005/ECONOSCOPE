@@ -1,5 +1,6 @@
 import { useMemo, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Rectangle, CircleMarker, Polygon, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
+import { MapContainer, TileLayer, Rectangle, CircleMarker, Polygon, Marker, Pane, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { num, pct, sigma, TYPE_META, TIER_META, SPATIAL_META, TREND_META } from '../lib/format.js';
 
@@ -59,14 +60,37 @@ export const LAYERS = {
   footfall: seq('Tourist footfall', 'Footfall', (c) => c.footfall, 60000, (v) => `${num(v)}/mo`, '60k/mo', false, 'Strongly seasonal. Read with the seasonality lens.'),
 };
 
-function FitGoa() {
+function FitGoa({ fullscreen }) {
   const map = useMap();
-  useEffect(() => { map.fitBounds([[14.89, 73.68], [15.81, 74.35]], { padding: [4, 4] }); }, [map]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      map.invalidateSize();
+      map.fitBounds([[14.89, 73.68], [15.81, 74.35]], { padding: [8, 8] });
+    }, 80);
+    return () => clearTimeout(t);
+  }, [map, fullscreen]);
   return null;
+}
+
+const svgRenderer = L.svg();
+
+function makeRadarIcon(color, delaySec = 0) {
+  return L.divIcon({
+    className: '',
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+    html: `<div class="radar-marker" style="--radar-color:${color}">
+      <span class="radar-ring" style="animation-delay:${delaySec}s"></span>
+      <span class="radar-ring delay" style="animation-delay:${(delaySec + 1.3).toFixed(2)}s"></span>
+      <span class="radar-core"></span>
+    </div>`,
+  });
 }
 function FlyTo({ target }) {
   const map = useMap();
-  useEffect(() => { if (target) map.flyTo([target.lat, target.lon], Math.max(map.getZoom(), 11), { duration: 0.6 }); }, [target, map]);
+  useEffect(() => {
+    if (target) map.flyTo([target.lat, target.lon], target.zoom || Math.max(map.getZoom(), 11.5), { duration: 0.7 });
+  }, [target, map]);
   return null;
 }
 // keeps two maps in step (Economic Shadow Map)
@@ -92,6 +116,7 @@ function Sync({ view, onView }) {
 export default function GridMap({
   cells, values, layer = 'eai', alerts = [], selectedId, onSelect, onAlertClick, height = 560, basemap = 'dark', outline, flyTo,
   showAlerts = true, interactive = true, opacity = 0.74, legend = true, peerGroups = [], view, onView, title, gridShape = 'h3',
+  fullscreen = false, animateGaps = true,
 }) {
   const L_ = LAYERS[layer];
   const byId = useMemo(() => new Map((values || []).map((v) => [v.id, v])), [values]);
@@ -100,12 +125,32 @@ export default function GridMap({
     : { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', attr: 'Basemap © Esri, HERE, Garmin, © OpenStreetMap contributors' };
   const anyInsufficient = L_.needsScore && (values || []).some((v) => v.insufficient);
 
+  const illuminated = useMemo(() => {
+    if (!animateGaps || !values?.length) return [];
+    return cells.filter((c) => {
+      const v = byId.get(c.id);
+      return v && !v.insufficient && (v.tier === 'high' || (v.gap_z !== null && v.gap_z >= 1.8));
+    }).map((c, idx) => ({ cell: c, v: byId.get(c.id), idx }));
+  }, [animateGaps, cells, values, byId]);
+
+  const alertRadars = useMemo(() => {
+    if (!showAlerts || !alerts?.length) return [];
+    return alerts
+      .filter((a) => a.priority === 'high')
+      .slice(0, 14)
+      .map((a, idx) => ({
+        alert: a,
+        icon: makeRadarIcon(TYPE_META[a.type]?.color || '#f59e0b', (idx % 5) * 0.45),
+      }));
+  }, [showAlerts, alerts]);
+
   return (
-    <div className="map-shell" style={{ height }}>
+    <div className="map-shell" style={{ height: fullscreen ? '100%' : height }}>
       {title && <div className="map-title">{title}</div>}
+      {animateGaps && <div className="map-scan-sweep" />}
       <MapContainer center={GOA_CENTER} zoom={9} zoomSnap={0.25} zoomDelta={0.5} style={{ height: '100%' }} preferCanvas zoomControl={interactive}
         scrollWheelZoom={interactive} dragging={interactive} doubleClickZoom={interactive} attributionControl>
-        <FitGoa />
+        <FitGoa fullscreen={fullscreen} />
         <FlyTo target={flyTo} />
         {onView && <Sync view={view} onView={onView} />}
         <TileLayer key={basemap} url={tiles.url} attribution={tiles.attr} />
@@ -142,6 +187,47 @@ export default function GridMap({
             </ShapeComponent>
           );
         })}
+        {illuminated.length > 0 && (
+          <Pane name="illuminate-pane" style={{ zIndex: 420 }}>
+            {illuminated.map(({ cell: c, v, idx }) => {
+              const isHigh = v.tier === 'high';
+              const isH3 = gridShape === 'h3' && c.h3_boundary && c.h3_boundary.length;
+              const GlowShape = isH3 ? Polygon : Rectangle;
+              const shapeProps = isH3 ? { positions: c.h3_boundary } : { bounds: [[c.lat_min, c.lon_min], [c.lat_max, c.lon_max]] };
+              const waveDelay = Math.max(0, Math.min(2.4, ((15.81 - (c.lat ?? 15.35)) / 0.92) * 2.4)).toFixed(2);
+              return (
+                <GlowShape
+                  key={`glow-${c.id}`}
+                  {...shapeProps}
+                  renderer={svgRenderer}
+                  interactive={false}
+                  eventHandlers={{
+                    add: (e) => {
+                      if (e.target?._path) e.target._path.style.animationDelay = `${waveDelay}s`;
+                    },
+                  }}
+                  pathOptions={{
+                    color: isHigh ? '#fbbf24' : '#f97316',
+                    fillColor: isHigh ? '#f59e0b' : '#fb923c',
+                    weight: isHigh ? 2.2 : 1.4,
+                    fillOpacity: 0.45,
+                    opacity: 0.85,
+                    className: isHigh ? 'zone-illuminate-high' : 'zone-illuminate-gap',
+                  }}
+                />
+              );
+            })}
+          </Pane>
+        )}
+        {alertRadars.map(({ alert: a, icon }) => (
+          <Marker
+            key={`radar-${a.id}`}
+            position={[a.lat, a.lon]}
+            icon={icon}
+            interactive={false}
+            zIndexOffset={-10}
+          />
+        ))}
         {showAlerts && alerts.map((a) => (
           <CircleMarker key={a.id} center={[a.lat, a.lon]} radius={a.priority === 'high' ? 7 : a.priority === 'medium' ? 5.5 : 4.5}
             pathOptions={{ color: '#0e0f13', weight: 1.5, fillColor: TYPE_META[a.type]?.color || '#fff', fillOpacity: 1 }}

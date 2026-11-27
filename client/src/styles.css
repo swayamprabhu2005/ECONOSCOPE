@@ -657,6 +657,164 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
 .map-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .side-panel { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow-y: auto; }
+
+/* Full-screen immersive map mode */
+.map-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+}
+.map-fullscreen .map-shell {
+  flex: 1;
+  height: 100% !important;
+  border-radius: 0;
+  border: none;
+}
+.map-floating-bar {
+  position: absolute;
+  top: 12px;
+  left: 54px;
+  right: 12px;
+  z-index: 1600;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.map-floating-drawer {
+  position: absolute;
+  top: 74px;
+  right: 12px;
+  bottom: 28px;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  z-index: 1600;
+  overflow-y: auto;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+/* Dramatic periodic illumination & radar animations on map */
+@keyframes zoneIlluminateHigh {
+  0%, 100% {
+    fill-opacity: 0.08;
+    stroke-opacity: 0.35;
+    stroke-width: 1;
+  }
+  45%, 55% {
+    fill-opacity: 0.46;
+    stroke-opacity: 1;
+    stroke-width: 2.6;
+  }
+}
+@keyframes zoneIlluminateGap {
+  0%, 100% {
+    fill-opacity: 0.05;
+    stroke-opacity: 0.2;
+    stroke-width: 0.8;
+  }
+  50% {
+    fill-opacity: 0.32;
+    stroke-opacity: 0.85;
+    stroke-width: 1.8;
+  }
+}
+.zone-illuminate-high {
+  animation: zoneIlluminateHigh 2.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.85));
+}
+.zone-illuminate-gap {
+  animation: zoneIlluminateGap 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 4px rgba(249, 115, 22, 0.65));
+}
+
+@keyframes radarPulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.35);
+    opacity: 0.9;
+  }
+  65% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+.radar-marker {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+}
+.radar-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.8px solid var(--radar-color, #fbbf24);
+  background: color-mix(in srgb, var(--radar-color, #fbbf24) 12%, transparent);
+  box-shadow: 0 0 8px var(--radar-color, #fbbf24);
+  animation: radarPulse 2.1s cubic-bezier(0.16, 0.8, 0.35, 1) infinite;
+}
+.radar-ring.delay {
+  animation-delay: 1.05s;
+}
+.radar-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #ffffff;
+  border: 1.5px solid var(--radar-color, #fbbf24);
+  box-shadow: 0 0 8px var(--radar-color, #fbbf24);
+}
+
+@keyframes scanSweep {
+  0% { transform: translateY(-100%); opacity: 0; }
+  15% { opacity: 0.55; }
+  85% { opacity: 0.55; }
+  100% { transform: translateY(100vh); opacity: 0; }
+}
+.map-scan-sweep {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 90px;
+  z-index: 450;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 0%, rgba(56, 189, 248, 0.08) 55%, rgba(251, 191, 36, 0.22) 98%, rgba(251, 191, 36, 0.55) 100%);
+  animation: scanSweep 5.5s linear infinite;
+}
+.tour-caption {
+  position: absolute;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1650;
+  max-width: 560px;
+  width: calc(100vw - 40px);
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  border-radius: 12px;
+  padding: 12px 16px;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.45);
+}
 .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-size: 13px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }

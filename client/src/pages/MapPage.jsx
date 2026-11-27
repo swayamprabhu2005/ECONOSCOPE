@@ -9,6 +9,13 @@ import { useAuth } from '../lib/auth.jsx';
 import { num, pct, sigma, monthName, monthShort, ZONE_META } from '../lib/format.js';
 
 const TIER_ORDER = { high: 0, medium: 1, low: 2, insufficient: 3 };
+const TOUR_STOPS = [
+  { name: 'Mandrem', note: 'High-priority coastal visibility gap: strong night-lights & tourism signals vs. low formal registrations.' },
+  { name: 'Arambol', note: 'Clustered North Goa hotspot (Getis-Ord Gi* p ≤ 0.05) — prioritised for Udyam outreach.' },
+  { name: 'Calangute', note: 'High commercial volume, yet normal vs. peers — proves busy zones are not falsely flagged.' },
+  { name: 'Sirigao NE', note: 'Sensitive mining/eco-zone — protected by mandatory Administrator sign-off guardrail.' },
+  { name: 'Cotigao SW', note: 'Coverage below 60% — model refuses to guess and outputs "Insufficient data".' },
+];
 
 export default function MapPage() {
   const { meta } = useMeta();
@@ -29,6 +36,10 @@ export default function MapPage() {
   const [query, setQuery] = useState('');
   const [fly, setFly] = useState(null);
   const [view, setView] = useState(null);
+  const [fullscreen, setFullscreen] = useState(true);
+  const [showInfo, setShowInfo] = useState(false);
+  const [touring, setTouring] = useState(false);
+  const [tourIdx, setTourIdx] = useState(0);
 
   useEffect(() => { if (meta && !month) setMonth(meta.latest); }, [meta, month]);
   useEffect(() => {
@@ -47,6 +58,27 @@ export default function MapPage() {
     if (!selected) { setDetail(null); return; }
     api(`/cells/${selected.id}`).then(setDetail).catch(() => {});
   }, [selected]);
+
+  useEffect(() => {
+    if (!touring || !cells.data) return;
+    const go = (idx) => {
+      const stop = TOUR_STOPS[idx % TOUR_STOPS.length];
+      const match = cells.data.find((c) => c.name.toLowerCase() === stop.name.toLowerCase())
+        || cells.data.find((c) => c.name.toLowerCase().includes(stop.name.toLowerCase()));
+      if (match) {
+        setFly({ ...match, zoom: 12 });
+      }
+    };
+    go(tourIdx);
+    const timer = setInterval(() => {
+      setTourIdx((prev) => {
+        const next = (prev + 1) % TOUR_STOPS.length;
+        go(next);
+        return next;
+      });
+    }, 2600);
+    return () => clearInterval(timer);
+  }, [touring, cells.data, tourIdx]);
 
   const select = (c) => {
     setSelected(c);
@@ -73,10 +105,101 @@ export default function MapPage() {
 
   if (cells.loading || !meta) return <Loading />;
   if (cells.error) return <div className="page"><ErrorBox>{cells.error}</ErrorBox></div>;
+  const isFs = fullscreen && mode !== 'table';
   const mapProps = {
     cells: cells.data, values, selectedId: selected?.id, onSelect: select, basemap, outline: meta.outline, flyTo: fly, peerGroups: meta.peerGroups,
-    onAlertClick: (a) => nav(`/app/alerts/${a.id}`), gridShape,
+    onAlertClick: (a) => nav(`/app/alerts/${a.id}`), gridShape, fullscreen: isFs,
   };
+
+  const toolbar = (
+    <div className="map-toolbar">
+      <Seg value={mode} onChange={(m) => { setMode(m); if (m === 'table') setFullscreen(false); }} options={[['map', 'Map'], ['shadow', 'Shadow map'], ['table', 'Table']]} />
+      {mode === 'map' && (
+        <select className="select" value={layer} onChange={(e) => setLayer(e.target.value)} aria-label="Map layer">
+          <optgroup label="Scores">{['gap_z', 'tier', 'confidence', 'spatial_class', 'gap_trend', 'change_z'].map((k) => <option key={k} value={k}>{LAYERS[k].label}</option>)}</optgroup>
+          <optgroup label="Activity and records">{['eai', 'eai_raw', 'registered'].map((k) => <option key={k} value={k}>{LAYERS[k].label}</option>)}</optgroup>
+          <optgroup label="Context">{['peer', 'coverage', 'night_light', 'footfall'].map((k) => <option key={k} value={k}>{LAYERS[k].label}</option>)}</optgroup>
+        </select>
+      )}
+      {mode !== 'table' && <Seg value={basemap} onChange={setBasemap} options={[['dark', 'Street'], ['satellite', 'Satellite']]} />}
+      {mode !== 'table' && <Seg value={gridShape} onChange={setGridShape} options={[['square', 'Square Grid'], ['h3', 'H3 Hexagon']]} />}
+      {mode === 'map' && user.role !== 'field_officer' && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={showAlerts} onChange={(e) => setShowAlerts(e.target.checked)} /> Show flags</label>}
+      <div className="row" style={{ flex: 1, minWidth: 200, gap: 8 }}>
+        <button className="btn sm" disabled={mi <= 0} onClick={() => setMonth(months[mi - 1])} aria-label="Previous month">‹</button>
+        <input type="range" min={0} max={months.length - 1} value={Math.max(0, mi)} onChange={(e) => setMonth(months[Number(e.target.value)])} style={{ flex: 1 }} aria-label="Month" />
+        <button className="btn sm" disabled={mi >= months.length - 1} onClick={() => setMonth(months[mi + 1])} aria-label="Next month">›</button>
+        <span className="strong num" style={{ width: 66 }}>{monthShort(month)}</span>
+      </div>
+      {mode !== 'table' && (
+        <button
+          className={`btn sm ${touring ? 'primary' : ''}`}
+          onClick={() => {
+            if (touring) { setTouring(false); }
+            else { setSelected(null); setShowInfo(false); setTourIdx(0); setTouring(true); }
+          }}
+          style={touring ? { background: 'var(--amber, #f59e0b)', color: '#000', fontWeight: 700 } : undefined}
+          title="Hands-free spotlight tour of key zones"
+        >
+          {touring ? '⏹ Stop Tour' : '▶ Judge Tour'}
+        </button>
+      )}
+      {isFs && (
+        <button className="btn sm ghost" onClick={() => setShowInfo((s) => !s)} title="Toggle zone info drawer">
+          {showInfo || selected ? 'Hide Info' : 'Zone Info'}
+        </button>
+      )}
+      {mode !== 'table' && (
+        <button className="btn sm" onClick={() => setFullscreen((f) => !f)} title={isFs ? 'Exit full screen' : 'Full screen map'}>
+          {isFs ? '✕ Exit Fullscreen' : '⛶ Fullscreen'}
+        </button>
+      )}
+    </div>
+  );
+
+  if (isFs) {
+    return (
+      <div className="map-fullscreen">
+        <div className="map-floating-bar">{toolbar}</div>
+        {err && <div style={{ position: 'absolute', top: 68, left: 54, zIndex: 1600 }}><ErrorBox>{err}</ErrorBox></div>}
+        {mode === 'shadow' ? (
+          <div className="grid g2" style={{ gap: 4, flex: 1, height: '100%' }}>
+            <GridMap {...mapProps} layer="eai" showAlerts={false} view={view} onView={setView} title="Inferred activity intensity" />
+            <GridMap {...mapProps} layer="registered" showAlerts={false} view={view} onView={setView} title="Registered footprint" />
+          </div>
+        ) : (
+          <GridMap {...mapProps} layer={layer} alerts={showAlerts ? mapData?.alerts || [] : []} />
+        )}
+        {touring && (
+          <div className="tour-caption">
+            <div className="row between" style={{ marginBottom: 4 }}>
+              <span className="small strong" style={{ color: 'var(--amber, #f59e0b)' }}>
+                SPOTLIGHT TOUR · STOP {(tourIdx % TOUR_STOPS.length) + 1}/{TOUR_STOPS.length}: {TOUR_STOPS[tourIdx % TOUR_STOPS.length].name}
+              </span>
+              <button className="btn ghost sm" onClick={() => setTouring(false)}>✕</button>
+            </div>
+            <div className="small">{TOUR_STOPS[tourIdx % TOUR_STOPS.length].note}</div>
+          </div>
+        )}
+        {(selected || showInfo) && (
+          <div className="card map-floating-drawer">
+            {!selected ? (
+              <div className="col" style={{ gap: 14 }}>
+                <div className="row between">
+                  <h2>How to read this map</h2>
+                  <button className="btn ghost sm" onClick={() => setShowInfo(false)}>✕</button>
+                </div>
+                <p className="muted small">High-alert zones and potential gaps illuminate periodically. Amber/orange pulsing rings mark active flags.</p>
+                <div className="note-box">A flag means "worth a closer look". It is never a finding about a business or a person.</div>
+                {values && <TopList values={values} cells={cells.data} onPick={(c) => { select(c); setFly(c); }} />}
+              </div>
+            ) : (
+              <ZonePanel cell={selected} v={selValues} detail={detail} month={month} onClose={() => { setSelected(null); setShowInfo(false); setParams({}, { replace: true }); }} />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="page">
@@ -101,25 +224,7 @@ export default function MapPage() {
       </div>
 
       <div className="card" style={{ padding: 12 }}>
-        <div className="map-toolbar">
-          <Seg value={mode} onChange={setMode} options={[['map', 'Map'], ['shadow', 'Shadow map'], ['table', 'Table']]} />
-          {mode === 'map' && (
-            <select className="select" value={layer} onChange={(e) => setLayer(e.target.value)} aria-label="Map layer">
-              <optgroup label="Scores">{['gap_z', 'tier', 'confidence', 'spatial_class', 'gap_trend', 'change_z'].map((k) => <option key={k} value={k}>{LAYERS[k].label}</option>)}</optgroup>
-              <optgroup label="Activity and records">{['eai', 'eai_raw', 'registered'].map((k) => <option key={k} value={k}>{LAYERS[k].label}</option>)}</optgroup>
-              <optgroup label="Context">{['peer', 'coverage', 'night_light', 'footfall'].map((k) => <option key={k} value={k}>{LAYERS[k].label}</option>)}</optgroup>
-            </select>
-          )}
-          {mode !== 'table' && <Seg value={basemap} onChange={setBasemap} options={[['dark', 'Street'], ['satellite', 'Satellite']]} />}
-          {mode !== 'table' && <Seg value={gridShape} onChange={setGridShape} options={[['square', 'Square Grid'], ['h3', 'H3 Hexagon']]} />}
-          {mode === 'map' && user.role !== 'field_officer' && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={showAlerts} onChange={(e) => setShowAlerts(e.target.checked)} /> Show flags</label>}
-          <div className="row" style={{ flex: 1, minWidth: 240, gap: 10 }}>
-            <button className="btn sm" disabled={mi <= 0} onClick={() => setMonth(months[mi - 1])} aria-label="Previous month">‹</button>
-            <input type="range" min={0} max={months.length - 1} value={Math.max(0, mi)} onChange={(e) => setMonth(months[Number(e.target.value)])} style={{ flex: 1 }} aria-label="Month" />
-            <button className="btn sm" disabled={mi >= months.length - 1} onClick={() => setMonth(months[mi + 1])} aria-label="Next month">›</button>
-            <span className="strong num" style={{ width: 70 }}>{monthShort(month)}</span>
-          </div>
-        </div>
+        {toolbar}
       </div>
       <ErrorBox>{err}</ErrorBox>
 
